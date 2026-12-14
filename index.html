@@ -850,3 +850,23 @@ showResult=function(){
 home();
 </script>
 
+<script>
+const originalShowCounts=showCounts;
+
+showCounts=function(){
+ originalShowCounts();
+
+ const btn=app.querySelector('button[onclick="preview()"]');
+
+ if(btn){
+  btn.textContent="対戦を始める";
+  btn.onclick=function(){
+   entrants=shuffle(pool).slice(0,count);
+   start();
+  };
+ }
+};
+
+home();
+</script>
+

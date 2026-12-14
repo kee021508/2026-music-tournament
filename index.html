@@ -1,1 +1,649 @@
 
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026年リリース曲決定戦</title>
+<link href="https://fonts.googleapis.com/css2?family=RocknRoll+One&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ color:#fff;
+ background:radial-gradient(ellipse at top,#39304e,#14131b 65%);
+ min-height:100vh;
+ font-family:"RocknRoll One",sans-serif;
+}
+main{max-width:850px;margin:auto;padding:24px 16px}
+h1{text-align:center;font-size:clamp(23px,5vw,36px)}
+h2{font-size:20px}
+p{color:#bdb9ca}
+.center{text-align:center}
+.small{font-size:12px;color:#bdb9ca}
+.panel{
+ background:#ffffff09;
+ border:1px solid #ffffff20;
+ border-radius:18px;
+ padding:18px;
+ margin:16px 0;
+}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:10px;
+}
+button,input,select{font:inherit}
+button{
+ background:#302b40;
+ color:white;
+ border:1px solid #ffffff25;
+ border-radius:12px;
+ padding:14px;
+ cursor:pointer;
+ margin:4px 0;
+}
+button:hover,button.active{background:#7752b6}
+button:disabled{opacity:.35;cursor:default}
+.primary{
+ width:100%;
+ background:linear-gradient(120deg,#7952b9,#aa568d);
+ border:none;
+}
+input,select{
+ width:100%;
+ padding:13px;
+ border:1px solid #ffffff30;
+ border-radius:10px;
+ background:#252231;
+ color:white;
+}
+.song{
+ text-align:center;
+ min-width:0;
+ overflow-wrap:anywhere;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+}
+.song h2{flex:1}
+.song img{
+ width:100%;
+ max-width:220px;
+ aspect-ratio:1;
+ object-fit:cover;
+ border-radius:12px;
+}
+.cover{
+ width:100%;
+ max-width:220px;
+ aspect-ratio:1;
+ background:linear-gradient(145deg,#493e65,#211d2d);
+ border-radius:12px;
+ display:grid;
+ place-items:center;
+ font-size:48px;
+}
+progress{width:100%;accent-color:#b18ce9}
+a{color:#d5baff;font-size:12px}
+.scroll{overflow:auto;padding:12px 0}
+.rounds{display:flex;gap:24px}
+.round{
+ min-width:165px;
+ display:flex;
+ flex-direction:column;
+ justify-content:space-around;
+ gap:10px;
+}
+.node{
+ border:1px solid #8888;
+ padding:10px;
+ border-radius:8px;
+ font-size:12px;
+ overflow-wrap:anywhere;
+}
+.winner{border:2px solid #e6b94f}
+.rank{
+ padding:16px;
+ border-bottom:1px solid #8885;
+ overflow-wrap:anywhere;
+}
+audio{width:100%}
+.swatch{width:42px;height:42px;margin:5px}
+@media(max-width:480px){
+ .song{padding:10px}
+ .song h2{font-size:16px}
+ .song button{font-size:12px;padding:12px 5px}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>2026年リリース曲決定戦</h1>
+<p class="center">あなたが選ぶ、2026年最高の一曲。</p>
+<p class="center small">試作版・Chevon仮楽曲</p>
+<div id="app"></div>
+</main>
+
+<script>
+// 正式楽曲データは後からここに追加
+const songs=[
+ "ノックブーツ",
+ "Banquet",
+ "ダンス・デカダンス",
+ "サクラループ",
+ "銃電中",
+ "愛の轍",
+ "春の亡霊",
+ "私たちのカノン",
+ "No.4",
+ "セメテモノダンス",
+ "冥冥",
+ "大行侵"
+].map(title=>({
+ title,
+ artist:"Chevon",
+ country:"日本",
+ type:"混合グループ"
+}));
+
+const modes=[
+ "韓国女性グループ",
+ "韓国男性グループ",
+ "日本男性グループ",
+ "日本女性グループ",
+ "韓国ソロアーティスト",
+ "日本ソロアーティスト",
+ "韓国楽曲全体",
+ "日本楽曲全体",
+ "全楽曲",
+ "アーティスト別"
+];
+
+const app=document.getElementById("app");
+const KEY="music2026_v1";
+let mode="",artist="",pool=[],count=0;
+let entrants=[],state=null,undo=[];
+let background="#191821";
+let player=null,requestId=0;
+
+function esc(s){
+ return String(s??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",
+ '"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function shuffle(a){
+ a=[...a];
+ for(let i=a.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [a[i],a[j]]=[a[j],a[i]];
+ }
+ return a;
+}
+
+function title(id){
+ return id==null?"不戦勝":songs[id].title;
+}
+
+function stopAudio(){
+ requestId++;
+ if(player){player.pause();player=null;}
+}
+
+function save(){
+ try{
+ localStorage.setItem(KEY,JSON.stringify({state,undo}));
+ }catch(e){}
+}
+
+function home(){
+ stopAudio();
+ app.innerHTML=`
+ <div class="panel">
+ <h2>対戦モードを選択</h2>
+ <div class="grid">
+ ${modes.map((m,i)=>`
+ <button onclick="selectMode(${i})">${m}</button>
+ `).join("")}
+ </div></div>
+ <button class="primary" onclick="resume()">途中から再開</button>
+ <button onclick="showHistory()">対戦履歴</button>`;
+}
+
+function selectMode(i){
+ mode=modes[i];
+ artist="";
+ if(mode==="アーティスト別"){
+  app.innerHTML=`
+  <div class="panel">
+  <h2>アーティスト別対戦</h2>
+  <input placeholder="アーティスト名を検索"
+   oninput="searchArtist(this.value)">
+  <div id="artists"></div>
+  </div>
+  <button onclick="home()">戻る</button>`;
+  searchArtist("");
+  return;
+ }
+ pool=songs.map((s,i)=>i).filter(i=>{
+  const s=songs[i];
+  if(mode==="全楽曲")return true;
+  if(mode===s.country+"楽曲全体")return true;
+  return mode===s.country+s.type;
+ });
+ count=pool.length;
+ showCounts();
+}
+
+function searchArtist(q){
+ const names=[...new Set(songs.map(s=>s.artist))];
+ document.getElementById("artists").innerHTML=
+ names.filter(a=>a.toLowerCase().includes(q.toLowerCase()))
+ .map(a=>{
+  const n=songs.filter(s=>s.artist===a).length;
+  return n>=2?`<button class="primary"
+  onclick="selectArtist(${names.indexOf(a)})">
+  ${esc(a)}（${n}曲）</button>`:"";
+ }).join("");
+}
+
+function selectArtist(i){
+ artist=[...new Set(songs.map(s=>s.artist))][i];
+ pool=songs.map((s,i)=>i).filter(i=>songs[i].artist===artist);
+ count=pool.length;
+ showCounts();
+}
+
+function showCounts(){
+ const options=[pool.length];
+ for(let n=4;n<pool.length;n*=2)options.push(n);
+ app.innerHTML=`
+ <div class="panel">
+ <h2>${esc(artist||mode)}</h2>
+ <p>対象楽曲：${pool.length}曲</p>
+ ${pool.length<2?
+ "<p>正式楽曲データの追加後に利用できます。</p>":
+ `<h2>対戦曲数</h2>
+ <div class="grid">
+ ${options.map(n=>`
+ <button class="${count===n?"active":""}"
+ onclick="count=${n};showCounts()">
+ ${n===pool.length?"全曲対戦":n+"曲対戦"}
+ <br><small>${n}曲</small>
+ </button>`).join("")}
+ </div>
+ <button class="primary" onclick="preview()">出場曲を確認</button>`}
+ </div>
+ <button onclick="home()">戻る</button>`;
+}
+
+function preview(){
+ entrants=shuffle(pool).slice(0,count);
+ app.innerHTML=`
+ <div class="panel">
+ <h2>出場曲一覧（${count}曲）</h2>
+ ${entrants.map(id=>`
+ <div class="node">${esc(title(id))} / ${esc(songs[id].artist)}</div>
+ `).join("")}
+ <button onclick="preview()">再抽選</button>
+ <button class="primary" onclick="start()">対戦を始める</button>
+ </div>
+ <button onclick="showCounts()">戻る</button>`;
+}
+
+function start(){
+ const size=2**Math.ceil(Math.log2(count));
+ const slots=Array(size).fill(null);
+ const pairs=shuffle(Array.from({length:size/2},(_,i)=>i));
+
+ entrants.forEach((id,i)=>{
+  const p=pairs[i%(size/2)];
+  slots[p*2+(i>=size/2?1:0)]=id;
+ });
+
+ state={
+  id:Date.now(),
+  mode:artist||mode,
+  count,
+  rounds:[slots],
+  round:0,
+  index:0,
+  next:[],
+  played:0,
+  semi:[],
+  ranks:[],
+  phase:"main"
+ };
+ undo=[];
+ advance();
+}
+
+function advance(){
+ while(state.phase==="main"){
+  const a=state.rounds[state.round];
+
+  if(state.index>=a.length){
+   if(a.length===2){
+    state.phase=state.semi.length===2?"third":"done";
+    break;
+   }
+   state.rounds.push(state.next);
+   state.next=[];
+   state.round++;
+   state.index=0;
+   continue;
+  }
+
+  const x=a[state.index],y=a[state.index+1];
+
+  if(x!=null&&y!=null)break;
+
+  state.next.push(x??y);
+  state.index+=2;
+ }
+ save();
+ render();
+}
+
+function choose(id){
+ stopAudio();
+ undo.push(JSON.stringify(state));
+
+ const a=state.rounds[state.round];
+ const pair=state.phase==="third"?
+ state.semi:[a[state.index],a[state.index+1]];
+
+ const loser=pair[0]===id?pair[1]:pair[0];
+
+ state.played++;
+
+ if(state.phase==="third"){
+  state.ranks.push(id,loser);
+  state.phase="done";
+ }else{
+  if(a.length===4)state.semi.push(loser);
+  if(a.length===2){
+   state.ranks=[id,loser];
+   if(state.count===3&&state.semi.length===1)
+    state.ranks.push(state.semi[0]);
+  }
+  state.next.push(id);
+  state.index+=2;
+ }
+ advance();
+}
+
+function goBack(){
+ stopAudio();
+ if(!undo.length)return;
+ state=JSON.parse(undo.pop());
+ save();
+ render();
+}
+
+function resume(){
+ try{
+  const d=JSON.parse(localStorage.getItem(KEY));
+  if(!d?.state)throw Error();
+  state=d.state;
+  undo=d.undo||[];
+  render();
+ }catch(e){
+  alert("保存された対戦はありません");
+ }
+}
+
+function bracket(){
+ return `<div class="scroll"><div class="rounds">
+ ${state.rounds.map((r,i)=>`
+ <div class="round">
+ <div class="small">
+ ${r.length===2?"決勝":r.length===4?"準決勝":"第"+(i+1)+"回戦"}
+ </div>
+ ${r.map(id=>`
+ <div class="node ${state.ranks[0]===id&&id!=null?"winner":""}">
+ ${esc(title(id))}
+ </div>`).join("")}
+ </div>`).join("")}
+ ${state.ranks.length?`
+ <div class="round">
+ <div class="small">優勝</div>
+ <div class="node winner">${esc(title(state.ranks[0]))}</div>
+ </div>`:""}
+ </div></div>`;
+}
+
+function songCard(id){
+ const s=songs[id];
+ const q=encodeURIComponent(s.artist+" "+s.title);
+ return `
+ <div class="panel song">
+ <div class="cover" id="cover${id}">♫</div>
+ <h2>${esc(s.title)}</h2>
+ <p>${esc(s.artist)}</p>
+ <button onclick="listen(${id})">曲を試聴する</button>
+ <div id="audio${id}"></div>
+ <a href="https://music.apple.com/jp/search?term=${q}"
+ target="_blank" rel="noopener">音楽配信サービスで聴く</a>
+ <button class="primary" onclick="choose(${id})">この曲を選ぶ</button>
+ </div>`;
+}
+
+async function listen(id){
+ stopAudio();
+ const token=requestId;
+ const target=document.getElementById("audio"+id);
+ target.textContent="試聴音源を検索中…";
+
+ try{
+  const s=songs[id];
+  const q=encodeURIComponent(s.artist+" "+s.title);
+  const res=await fetch(
+   "https://itunes.apple.com/search?country=JP&entity=song&limit=25&term="+q
+  );
+  const data=await res.json();
+  const norm=x=>x.normalize("NFKC").toLowerCase().replace(/[\s・]/g,"");
+
+  const track=data.results.find(t=>
+   norm(t.artistName)===norm(s.artist)&&
+   norm(t.trackName)===norm(s.title)&&t.previewUrl
+  );
+
+  if(!track)throw Error();
+  if(token!==requestId||!target.isConnected)return;
+
+  if(track.artworkUrl100){
+   const img=document.createElement("img");
+   img.src=track.artworkUrl100;
+   img.alt=s.title;
+   document.getElementById("cover"+id)?.replaceWith(img);
+  }
+
+  player=new Audio(track.previewUrl);
+  player.controls=true;
+  target.replaceChildren(player);
+  await player.play();
+
+ }catch(e){
+  if(token===requestId)
+   target.textContent="試聴できません。配信サービスでお聴きください。";
+ }
+}
+
+function render(){
+ if(state.phase==="done"){showResult();return;}
+
+ const a=state.rounds[state.round];
+ const pair=state.phase==="third"?
+ state.semi:[a[state.index],a[state.index+1]];
+
+ const total=state.count>=4?state.count:state.count-1;
+ const roundName=state.phase==="third"?"3位決定戦":
+ a.length===2?"決勝":a.length===4?"準決勝":
+ "第"+(state.round+1)+"回戦";
+
+ app.innerHTML=`
+ <div class="panel center">
+ <div class="small">${esc(state.mode)}・${state.count}曲対戦</div>
+ <h2>${roundName}</h2>
+ <p>${state.played} / ${total}試合
+ ・${Math.round(state.played/total*100)}％</p>
+ <progress max="${total}" value="${state.played}"></progress>
+ <p>残り${total-state.played}試合</p>
+ </div>
+ <div class="grid">
+ ${songCard(pair[0])}
+ ${songCard(pair[1])}
+ </div>
+ <button onclick="goBack()" ${undo.length?"":"disabled"}>
+ 前の対戦に戻る</button>
+ <button onclick="home()">途中保存して戻る</button>
+ <details class="panel">
+ <summary>トーナメント表を見る</summary>
+ ${bracket()}
+ </details>`;
+}
+
+function showResult(){
+ try{
+  let history=JSON.parse(localStorage.getItem(KEY+"_history")||"[]");
+  history=[state,...history.filter(x=>x.id!==state.id)].slice(0,50);
+  localStorage.setItem(KEY+"_history",JSON.stringify(history));
+ }catch(e){}
+
+ app.innerHTML=`
+ <div id="result" class="panel" style="background:${background};
+ color:${background==="#f5f5f5"?"#222":"#fff"}">
+ <h2 class="center">2026年リリース曲決定戦</h2>
+ <div class="center">${esc(state.mode)}・${state.count}曲対戦</div>
+ ${bracket()}
+ <h2>最終結果</h2>
+ ${state.ranks.map((id,i)=>`
+ <div class="rank">
+ ${["🥇","🥈","🥉",""][i]} 第${i+1}位
+ <h2>${esc(title(id))}</h2>
+ ${esc(songs[id].artist)}
+ </div>`).join("")}
+ </div>
+
+ <div class="panel">
+ <h2>背景を変更</h2>
+ ${["#191821","#f5f5f5","#392354","#193c62",
+ "#934e70","#23483b","#8a692e"].map(c=>`
+ <button class="swatch" style="background:${c}"
+ aria-label="背景色"
+ onclick="background='${c}';showResult()"></button>`).join("")}
+
+ <h2>画像の表示範囲</h2>
+ <select id="range">
+ <option value="all">全トーナメント表＋順位</option>
+ <option value="16">ベスト16から＋順位</option>
+ <option value="8">ベスト8から＋順位</option>
+ <option value="rank">順位のみ</option>
+ </select>
+
+ <button class="primary" onclick="exportImage()">結果画像を保存</button>
+ <button class="primary" onclick="share()">結果を共有する</button>
+ </div>
+ <button onclick="goBack()">前の対戦に戻る</button>
+ <button onclick="home()">最初に戻る</button>`;
+}
+
+async function exportImage(){
+ await document.fonts.ready;
+
+ const range=document.getElementById("range").value;
+ const rounds=range==="rank"?[]:
+ range==="all"?state.rounds:
+ state.rounds.filter(a=>a.length<=Number(range));
+
+ const w=Math.max(900,(rounds.length+1)*220);
+ const rows=rounds[0]?.length||0;
+ const h=220+rows*46+state.ranks.length*85;
+
+ const canvas=document.createElement("canvas");
+ canvas.width=w;
+ canvas.height=h;
+ const ctx=canvas.getContext("2d");
+
+ ctx.fillStyle=background;
+ ctx.fillRect(0,0,w,h);
+ ctx.fillStyle=background==="#f5f5f5"?"#222":"#fff";
+
+ ctx.font='30px "RocknRoll One",sans-serif';
+ ctx.fillText("2026年リリース曲決定戦",30,48);
+ ctx.font='18px "RocknRoll One",sans-serif';
+ ctx.fillText(state.mode+"・"+state.count+"曲対戦",30,80);
+
+ rounds.forEach((r,j)=>{
+  r.forEach((id,i)=>{
+   const x=25+j*220;
+   const y=110+(i+.5)*46*2**j;
+   ctx.strokeStyle=state.ranks[0]===id?"#e6b94f":"#888";
+   ctx.strokeRect(x,y,200,32);
+   ctx.font='15px "RocknRoll One",sans-serif';
+   ctx.fillText(title(id),x+8,y+22,184);
+  });
+ });
+
+ const top=145+rows*46;
+
+ state.ranks.forEach((id,i)=>{
+  ctx.font='26px "RocknRoll One",sans-serif';
+  ctx.fillText("第"+(i+1)+"位　"+title(id),30,top+i*85,w-60);
+  ctx.font='17px "RocknRoll One",sans-serif';
+  ctx.fillText(songs[id].artist,30,top+i*85+30);
+ });
+
+ ctx.font='17px "RocknRoll One",sans-serif';
+ ctx.fillText("#2026年リリース曲決定戦",30,h-25);
+
+ const link=document.createElement("a");
+ link.download="2026年リリース曲決定戦.png";
+ link.href=canvas.toDataURL("image/png");
+ link.click();
+}
+
+function share(){
+ const text=state.ranks.map((id,i)=>
+ "第"+(i+1)+"位 "+title(id)+" / "+songs[id].artist
+ ).join("\n")+
+ "\n\n#2026年リリース曲決定戦\n"+location.href;
+
+ window.open(
+ "https://twitter.com/intent/tweet?text="+encodeURIComponent(text),
+ "_blank","noopener"
+ );
+}
+
+function showHistory(){
+ let history=[];
+ try{
+ history=JSON.parse(localStorage.getItem(KEY+"_history")||"[]");
+ }catch(e){}
+
+ app.innerHTML=`
+ <h2>対戦履歴</h2>
+ ${history.length?history.map((s,i)=>`
+ <div class="panel">
+ ${esc(s.mode)}・${s.count}曲対戦
+ <p>優勝：${esc(title(s.ranks[0]))}</p>
+ <button onclick="openHistory(${i})">結果を見る</button>
+ </div>`).join(""):"<p>対戦履歴はありません。</p>"}
+ <button onclick="home()">戻る</button>`;
+}
+
+function openHistory(i){
+ const history=JSON.parse(localStorage.getItem(KEY+"_history")||"[]");
+ state=history[i];
+ undo=[];
+ showResult();
+}
+
+home();
+</script>
+</body>
+</html>
+

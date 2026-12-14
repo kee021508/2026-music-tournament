@@ -647,3 +647,206 @@ home();
 </body>
 </html>
 
+<style>
+body{
+ background:linear-gradient(145deg,#f9f7ff,#eeeaf6);
+ color:#30283d;
+}
+p,.small{color:#756b84}
+.panel{
+ background:#ffffffd9;
+ border:1px solid #ded6e9;
+ box-shadow:0 4px 16px #30204008;
+}
+button{
+ background:#f0ebf8;
+ color:#49395f;
+ border:1px solid #d9cde9;
+}
+button:hover,button.active{
+ background:#dfd1f3;
+ color:#49395f;
+}
+button.primary{color:white}
+input,select{
+ background:#fff;
+ color:#30283d;
+ border:1px solid #d9cde9;
+}
+a{color:#7952b9}
+.cover{
+ background:linear-gradient(145deg,#eee4fc,#d8c9ef);
+ color:#7952b9;
+}
+.result-tabs{
+ display:flex;
+ gap:6px;
+ margin:12px 0;
+}
+.result-tabs button{
+ flex:1;
+ font-size:12px;
+ padding:10px 5px;
+}
+#compactBracket{
+ width:100%;
+ overflow:auto;
+ padding:8px 0;
+}
+#compactBracket svg{
+ display:block;
+ width:100%;
+ height:auto;
+}
+#result .rank{
+ padding:12px;
+ margin:6px 0;
+ border-radius:12px;
+ background:#8888880d;
+}
+#result .rank h2{
+ margin:6px 0;
+}
+#result .rank:first-of-type{
+ border:1px solid #d8b15b;
+}
+</style>
+
+<script>
+background="#f5f5f5";
+
+let bracketView="8";
+let bracketZoom=100;
+let resultId=null;
+
+const originalShowResult=showResult;
+const originalBracket=bracket;
+
+function drawBracket(){
+ const host=document.getElementById("compactBracket");
+ if(!host)return;
+
+ const rounds=bracketView==="8"
+  ?state.rounds.filter(r=>r.length<=8)
+  :state.rounds;
+
+ const columns=[...rounds,[state.ranks[0]]];
+ const rows=columns[0].length;
+ const step=30;
+ const colWidth=110;
+ const boxWidth=92;
+ const height=rows*step+38;
+ const width=columns.length*colWidth;
+
+ const dark=background!=="#f5f5f5";
+ const ink=dark?"#ffffff":"#49395f";
+ const fill=dark?"#ffffff18":"#ffffff";
+ const line=dark?"#ffffff70":"#b7a6cc";
+
+ let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'">';
+
+ columns.forEach((r,j)=>{
+  const x=j*colWidth+4;
+  const label=r.length===1?"優勝":
+   r.length===2?"決勝":
+   r.length===4?"準決勝":
+   r.length===8?"準々決勝":
+   r.length+"曲";
+
+  svg+='<text x="'+(x+boxWidth/2)+'" y="14" text-anchor="middle" font-size="10" fill="'+ink+'">'+label+'</text>';
+
+  r.forEach((id,i)=>{
+   const cy=28+(i+.5)*step*2**j;
+   const winner=id===state.ranks[0]&&id!=null;
+
+   if(j<columns.length-1){
+    const ny=28+(Math.floor(i/2)+.5)*step*2**(j+1);
+    svg+='<path d="M'+(x+boxWidth)+' '+cy+
+    ' H'+(x+boxWidth+9)+' V'+ny+
+    ' H'+(x+colWidth)+'" fill="none" stroke="'+
+    (winner?"#d6ad53":line)+'" stroke-width="'+
+    (winner?2:1)+'"/>';
+   }
+
+   svg+='<rect x="'+x+'" y="'+(cy-11)+
+   '" width="'+boxWidth+'" height="22" rx="4" fill="'+
+   (winner?"#f5d990":fill)+'" stroke="'+
+   (winner?"#c49a42":line)+'"/>';
+
+   const name=title(id);
+   const short=name.length>11?name.slice(0,10)+"…":name;
+
+   svg+='<text x="'+(x+boxWidth/2)+'" y="'+(cy+3)+
+   '" text-anchor="middle" font-size="9" fill="'+
+   (winner?"#654715":ink)+'">'+esc(short)+
+   '<title>'+esc(name)+'</title></text>';
+  });
+ });
+
+ svg+="</svg>";
+
+ host.innerHTML=svg;
+ const image=host.querySelector("svg");
+
+ if(bracketView==="all"){
+  image.style.minWidth=
+   Math.max(width,host.clientWidth)*bracketZoom/100+"px";
+ }
+
+ const zoom=document.getElementById("bracketZoom");
+ if(zoom)zoom.hidden=bracketView!=="all";
+
+ const range=document.getElementById("range");
+ if(range)range.value=bracketView;
+}
+
+function changeBracket(view){
+ bracketView=view;
+ bracketZoom=100;
+ document.querySelectorAll(".result-tabs button")
+ .forEach(b=>b.classList.toggle(
+  "active",b.dataset.view===view
+ ));
+ drawBracket();
+}
+
+showResult=function(){
+ if(resultId!==state.id){
+  resultId=state.id;
+  bracketView="8";
+  bracketZoom=100;
+ }
+
+ originalShowResult();
+
+ const result=document.getElementById("result");
+ const old=result.querySelector(".scroll");
+
+ if(old){
+  old.outerHTML=\`
+   <div class="result-tabs">
+    <button data-view="8"
+     class="\${bracketView==="8"?"active":""}"
+     onclick="changeBracket('8')">
+     ベスト8
+    </button>
+    <button data-view="all"
+     class="\${bracketView==="all"?"active":""}"
+     onclick="changeBracket('all')">
+     全トーナメント
+    </button>
+   </div>
+   <div id="bracketZoom">
+    <button onclick="bracketZoom=Math.max(25,bracketZoom-25);drawBracket()">縮小</button>
+    <button onclick="bracketZoom=Math.min(300,bracketZoom+25);drawBracket()">拡大</button>
+   </div>
+   <div id="compactBracket"></div>
+  \`;
+ }
+
+ drawBracket();
+};
+
+home();
+</script>
+

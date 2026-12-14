@@ -870,3 +870,358 @@ showCounts=function(){
 home();
 </script>
 
+<script>
+(function(){
+const oldRender = render;
+const oldResult = showResult;
+const cache = new Map();
+
+async function lookup(id){
+  if(cache.has(id)) return cache.get(id);
+  const s = songs[id];
+  const promise = (async()=>{
+    try{
+      const q = encodeURIComponent(s.artist+" "+s.title);
+      const res = await fetch(
+        "https://itunes.apple.com/search?country=JP&entity=song&limit=50&term="+q
+      );
+      const data = await res.json();
+      const norm = x => String(x).normalize("NFKC")
+        .toLowerCase().replace(/[\s・]/g,"");
+
+      return data.results.find(t =>
+        norm(t.artistName) === norm(s.artist) &&
+        norm(t.trackName) === norm(s.title)
+      ) || null;
+    }catch(e){
+      return null;
+    }
+  })();
+
+  cache.set(id,promise);
+  return promise;
+}
+
+render = function(){
+  oldRender();
+  if(state.phase === "done") return;
+
+  document.querySelectorAll(".cover[id]").forEach(async el=>{
+    const id = Number(el.id.slice(5));
+    const track = await lookup(id);
+
+    if(track?.artworkUrl100 && el.isConnected){
+      const img = new Image();
+      img.src = track.artworkUrl100;
+      img.alt = songs[id].title;
+      el.replaceWith(img);
+    }
+  });
+};
+
+listen = async function(id){
+  stopAudio();
+  const token = requestId;
+  const el = document.getElementById("audio"+id);
+  el.textContent = "試聴音源を検索中…";
+
+  const track = await lookup(id);
+
+  if(token !== requestId || !el.isConnected) return;
+
+  if(!track?.previewUrl){
+    el.textContent = "試聴音源がありません";
+    return;
+  }
+
+  player = new Audio(track.previewUrl);
+  player.controls = true;
+  el.replaceChildren(player);
+
+  try{
+    await player.play();
+  }catch(e){}
+};
+
+function createResultCanvas(range){
+
+  const rounds = range === "rank" ? [] :
+    state.rounds.filter(r =>
+      range === "all" || r.length <= Number(range)
+    );
+
+  const columns = rounds.length ?
+    [...rounds,[state.ranks[0]]] : [];
+
+  const rows = columns[0]?.length || 0;
+  const step = 76;
+  const colWidth = 280;
+  const boxWidth = 244;
+
+  const w = Math.max(1080,columns.length*colWidth+64);
+  const h = 260+rows*step+state.ranks.length*110;
+
+  if(h > 16000 || w*h > 24000000){
+    throw new Error(
+      "画像が大きすぎます。ベスト16以下を選択してください。"
+    );
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+
+  const ctx = canvas.getContext("2d");
+
+  const light = background === "#f5f5f5";
+  const ink = light ? "#30283d" : "#ffffff";
+  const gold = light ? "#986900" : "#f5d990";
+  const line = light ? "#b7a6cc" : "#ffffff65";
+
+  if(background === "gradient"){
+    const grad = ctx.createLinearGradient(0,0,w,h);
+    grad.addColorStop(0,"#392354");
+    grad.addColorStop(1,"#193c62");
+    ctx.fillStyle = grad;
+  }else{
+    ctx.fillStyle = background;
+  }
+
+  ctx.fillRect(0,0,w,h);
+
+  function text(t,x,y,size,max,color=ink){
+    ctx.fillStyle = color;
+    ctx.font = size+'px "RocknRoll One",sans-serif';
+
+    while(ctx.measureText(t).width > max && size > 10){
+      size--;
+      ctx.font = size+'px "RocknRoll One",sans-serif';
+    }
+
+    ctx.fillText(t,x,y,max);
+  }
+
+  text("2026年リリース曲決定戦",32,55,36,w-64);
+
+  text(
+    state.mode+"・"+state.count+"曲対戦",
+    32,95,22,w-64
+  );
+
+  const x = j => 32+j*colWidth;
+  const y = (j,i) => 140+(i+.5)*step*2**j;
+
+  columns.forEach((r,j)=>{
+    r.forEach((id,i)=>{
+      if(j === columns.length-1) return;
+
+      const a = x(j)+boxWidth;
+      const b = x(j+1);
+      const cy = y(j,i);
+      const ny = y(j+1,Math.floor(i/2));
+
+      const winner = id === state.ranks[0];
+
+      ctx.strokeStyle = winner ? gold : line;
+      ctx.lineWidth = winner ? 4 : 1.5;
+
+      ctx.beginPath();
+      ctx.moveTo(a,cy);
+      ctx.lineTo(a+18,cy);
+      ctx.lineTo(a+18,ny);
+      ctx.lineTo(b,ny);
+      ctx.stroke();
+    });
+  });
+
+  columns.forEach((r,j)=>{
+
+    const label =
+      r.length === 1 ? "優勝" :
+      r.length === 2 ? "決勝" :
+      r.length === 4 ? "準決勝" :
+      r.length === 8 ? "準々決勝" :
+      r.length+"曲";
+
+    text(label,x(j),130,18,boxWidth);
+
+    r.forEach((id,i)=>{
+      const a = x(j);
+      const b = y(j,i);
+      const winner = id === state.ranks[0];
+
+      ctx.fillStyle = light ? "#ffffff" : "#ffffff12";
+      ctx.fillRect(a,b-28,boxWidth,56);
+
+      ctx.strokeStyle = winner ? gold : line;
+      ctx.lineWidth = winner ? 3 : 1;
+      ctx.strokeRect(a,b-28,boxWidth,56);
+
+      text(
+        title(id),a+10,b-4,18,
+        boxWidth-20,winner ? gold : ink
+      );
+
+      if(id != null){
+        text(
+          songs[id].artist,
+          a+10,b+18,13,boxWidth-20
+        );
+      }
+    });
+  });
+
+  const top = 190+rows*step;
+
+  state.ranks.forEach((id,i)=>{
+
+    const yy = top+i*110;
+
+    ctx.fillStyle = light ? "#ffffff" : "#ffffff12";
+    ctx.fillRect(24,yy-36,w-48,96);
+
+    text(
+      "第"+(i+1)+"位　"+title(id),
+      40,yy,32,w-80,
+      i === 0 ? gold : ink
+    );
+
+    text(
+      songs[id].artist,
+      40,yy+35,20,w-80
+    );
+  });
+
+  text(
+    "#2026年リリース曲決定戦",
+    32,h-24,20,w-64
+  );
+
+  return canvas;
+}
+
+exportImage = async function(){
+
+  await document.fonts.ready;
+
+  try{
+    const range = document.getElementById("range").value;
+    const canvas = createResultCanvas(range);
+    const host = document.getElementById("imagePreview");
+
+    host.replaceChildren();
+
+    canvas.style.width = "100%";
+    canvas.style.height = "auto";
+    canvas.style.borderRadius = "12px";
+
+    host.append(canvas);
+
+    const saveButton = document.createElement("button");
+
+    saveButton.className = "primary";
+    saveButton.textContent = "この画像を保存";
+
+    saveButton.onclick = ()=>{
+      canvas.toBlob(blob=>{
+        if(!blob) return;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+
+        a.href = url;
+        a.download = "2026年リリース曲決定戦.png";
+        a.click();
+
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      });
+    };
+
+    host.append(saveButton);
+
+    const shareButton = document.createElement("button");
+
+    shareButton.className = "primary";
+    shareButton.textContent = "画像を共有する";
+
+    shareButton.onclick = ()=>{
+      canvas.toBlob(async blob=>{
+        if(!blob) return;
+
+        const file = new File(
+          [blob],
+          "2026-music-tournament.png",
+          {type:"image/png"}
+        );
+
+        if(navigator.canShare?.({files:[file]})){
+          try{
+            await navigator.share({
+              files:[file],
+              text:"#2026年リリース曲決定戦"
+            });
+          }catch(e){}
+        }else{
+          alert("画像を保存してXに添付してください。");
+        }
+      });
+    };
+
+    host.append(shareButton);
+
+  }catch(e){
+    alert(e.message);
+  }
+};
+
+showResult = function(){
+
+  oldResult();
+
+  const range = document.getElementById("range");
+  const panel = range.parentElement;
+
+  const host = document.createElement("div");
+  host.id = "imagePreview";
+  host.style.marginTop = "16px";
+
+  panel.append(host);
+
+  range.addEventListener("change",()=>{
+    host.replaceChildren();
+  });
+
+  const btn = panel.querySelector(
+    'button[onclick="exportImage()"]'
+  );
+
+  if(btn){
+    btn.textContent = "結果画像をプレビュー";
+  }
+
+  const gradient = document.createElement("button");
+
+  gradient.textContent = "グラデーション";
+  gradient.style.background =
+    "linear-gradient(135deg,#392354,#193c62)";
+  gradient.style.color = "#ffffff";
+
+  gradient.onclick = ()=>{
+    background = "gradient";
+    showResult();
+  };
+
+  panel.insertBefore(
+    gradient,
+    panel.querySelector("h2")
+  );
+
+  if(background === "gradient"){
+    document.getElementById("result").style.background =
+      "linear-gradient(135deg,#392354,#193c62)";
+  }
+};
+
+})();
+</script>
+
